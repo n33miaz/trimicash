@@ -7,9 +7,10 @@ import {
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { differenceInDays } from 'date-fns';
+import { AbstractControl, FormBuilder, FormsModule, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { daysBetween } from '../../../../../core/utils/date.util';
+import { installmentCountError } from '../../../../../core/utils/installment-generator.util';
 import { CashFlowFacade } from '../../../../cash-flow/application/cash-flow.facade';
 import { CategoriesFacade } from '../../../../categories/application/categories.facade';
 import { AccountsPayableFacade } from '../../../application/accounts-payable.facade';
@@ -29,6 +30,13 @@ import { ToastService } from '../../../../../shared/components/toast/toast.servi
 import { BrlCurrencyPipe } from '../../../../../shared/pipes/brl-currency.pipe';
 
 type StatusFilter = 'TODAS' | PayableStatus;
+
+/** Quantidade de parcelas só importa (e só aparece) quando a conta é parcelada. */
+function installmentsValidator(form: AbstractControl): ValidationErrors | null {
+  if (form.get('recurrence')?.value !== 'INSTALLMENT') return null;
+  const error = installmentCountError(Number(form.get('totalInstallments')?.value ?? 0));
+  return error ? { installments: error } : null;
+}
 
 @Component({
   selector: 'tc-accounts-payable-page',
@@ -142,7 +150,7 @@ type StatusFilter = 'TODAS' | PayableStatus;
                       @if (p.status === 'PENDENTE' || p.status === 'ATRASADA') {
                         <tc-button variant="primary" size="sm" (clicked)="openPayModal(p)">Pagar</tc-button>
                       }
-                      <tc-button variant="secondary" size="sm" (clicked)="openEditModal(p)">Editar</tc-button>
+                      <tc-button variant="secondary" size="sm" (clicked)="openEditModal(p)">{{ isSettled(p) ? 'Ver' : 'Editar' }}</tc-button>
                       @if (p.status !== 'CANCELADA' && p.status !== 'PAGA') {
                         <tc-button variant="danger" size="sm" (clicked)="openCancelModal(p)">Cancelar</tc-button>
                       }
@@ -191,7 +199,7 @@ type StatusFilter = 'TODAS' | PayableStatus;
                   <tc-button variant="primary" size="sm" [block]="true" (clicked)="openPayModal(p)">Pagar</tc-button>
                 }
                 <div class="secondary-actions">
-                  <tc-button variant="secondary" size="sm" [block]="true" (clicked)="openEditModal(p)">Editar</tc-button>
+                  <tc-button variant="secondary" size="sm" [block]="true" (clicked)="openEditModal(p)">{{ isSettled(p) ? 'Ver' : 'Editar' }}</tc-button>
                   @if (p.status !== 'CANCELADA' && p.status !== 'PAGA') {
                     <tc-button variant="danger" size="sm" [block]="true" (clicked)="openCancelModal(p)">Cancelar</tc-button>
                   }
@@ -205,7 +213,7 @@ type StatusFilter = 'TODAS' | PayableStatus;
 
     <tc-modal
       [open]="isFormModalOpen()"
-      [title]="payableToEdit() ? 'Editar Conta' : 'Nova Conta'"
+      [title]="formTitle()"
       (close)="closeFormModal()"
     >
       @if (!hasCategories()) {
@@ -224,7 +232,7 @@ type StatusFilter = 'TODAS' | PayableStatus;
             <tc-button type="button" variant="primary" [block]="true" (clicked)="goToSettings()">Ir para Configurações</tc-button>
           </div>
         </div>
-      } @else {
+      } @else if (isFormModalOpen()) {
         <form [formGroup]="payableForm" (ngSubmit)="savePayable()">
           <tc-input formControlName="description" label="Descrição" [error]="getFormError('description')"></tc-input>
           <tc-money-input formControlName="amount" label="Valor" [error]="getFormError('amount')"></tc-money-input>
@@ -251,8 +259,10 @@ type StatusFilter = 'TODAS' | PayableStatus;
             ></tc-input>
           }
           <div class="modal-actions" style="margin-top: var(--space-5);">
-            <tc-button type="button" variant="ghost" [block]="true" (clicked)="closeFormModal()">Cancelar</tc-button>
-            <tc-button type="submit" variant="primary" [block]="true" [loading]="facade.loading()" [disabled]="payableForm.invalid">Salvar</tc-button>
+            <tc-button type="button" variant="ghost" [block]="true" (clicked)="closeFormModal()">{{ isReadOnly() ? 'Fechar' : 'Cancelar' }}</tc-button>
+            @if (!isReadOnly()) {
+              <tc-button type="submit" variant="primary" [block]="true" [loading]="facade.loading()" [disabled]="payableForm.invalid">Salvar</tc-button>
+            }
           </div>
         </form>
       }
@@ -629,7 +639,18 @@ export class AccountsPayablePageComponent implements OnInit {
     dueDate: [new Date(), Validators.required],
     categoryId: ['', Validators.required],
     recurrence: this.fb.control<RecurrenceFrequency>('NONE'),
-    totalInstallments: [null as number | null, [Validators.min(2)]],
+    totalInstallments: [null as number | null],
+  }, { validators: installmentsValidator });
+
+  /** Conta paga ou cancelada abre somente para leitura. */
+  readonly isReadOnly = computed(() => {
+    const payable = this.payableToEdit();
+    return payable !== null && this.isSettled(payable);
+  });
+
+  readonly formTitle = computed(() => {
+    if (this.isReadOnly()) return 'Detalhes da Conta';
+    return this.payableToEdit() ? 'Editar Conta' : 'Nova Conta';
   });
 
   readonly filteredPayables = computed(() =>
@@ -647,7 +668,7 @@ export class AccountsPayablePageComponent implements OnInit {
   readonly vencendo7d = computed(() => {
     const now = new Date();
     return this.facade.payables()
-      .filter(payable => payable.status === 'PENDENTE' && differenceInDays(payable.dueDate, now) <= 7 && differenceInDays(payable.dueDate, now) >= 0)
+      .filter(payable => payable.status === 'PENDENTE' && daysBetween(now, payable.dueDate) <= 7)
       .reduce((acc, payable) => acc + payable.amount, 0);
   });
 
@@ -667,6 +688,10 @@ export class AccountsPayablePageComponent implements OnInit {
       this.cashFlowFacade.load(),
       this.categoriesFacade.load(),
     ]);
+  }
+
+  isSettled(payable: PayableAccount): boolean {
+    return payable.status === 'PAGA' || payable.status === 'CANCELADA';
   }
 
   getCategoryName(id: string): string {
@@ -701,18 +726,18 @@ export class AccountsPayablePageComponent implements OnInit {
   }
 
   getDuePillText(payable: PayableAccount): string {
-    if (payable.status === 'PAGA' || payable.status === 'CANCELADA') return '';
+    if (this.isSettled(payable)) return '';
 
-    const diff = differenceInDays(payable.dueDate, new Date());
+    const diff = daysBetween(new Date(), payable.dueDate);
     if (diff < 0) return `Atrasada ${Math.abs(diff)}d`;
     if (diff === 0) return 'Vence hoje';
     return `Vence em ${diff}d`;
   }
 
   getDuePillClass(payable: PayableAccount): string {
-    if (payable.status === 'PAGA' || payable.status === 'CANCELADA') return '';
+    if (this.isSettled(payable)) return '';
 
-    const diff = differenceInDays(payable.dueDate, new Date());
+    const diff = daysBetween(new Date(), payable.dueDate);
     if (diff < 0) return 'pill-danger';
     if (diff <= 2) return 'pill-danger';
     if (diff <= 7) return 'pill-warning';
@@ -722,7 +747,7 @@ export class AccountsPayablePageComponent implements OnInit {
   getDueDateClass(payable: PayableAccount): string {
     if (payable.status === 'ATRASADA') return 'due-overdue';
 
-    const diff = differenceInDays(payable.dueDate, new Date());
+    const diff = daysBetween(new Date(), payable.dueDate);
     if (diff <= 2) return 'due-urgent';
     return 'due-normal';
   }
@@ -731,13 +756,17 @@ export class AccountsPayablePageComponent implements OnInit {
     const control = this.payableForm.get(field);
     if (control?.touched && control?.invalid) {
       if (control.errors?.['required']) return 'Campo obrigatório';
-      if (control.errors?.['min']) return field === 'totalInstallments' ? 'Mínimo de 2 parcelas' : 'Valor deve ser maior que zero';
+      if (control.errors?.['min']) return 'Valor deve ser maior que zero';
+    }
+    if (field === 'totalInstallments' && control?.touched) {
+      return this.payableForm.errors?.['installments'];
     }
     return undefined;
   }
 
   openCreateModal(): void {
     this.payableToEdit.set(null);
+    this.payableForm.enable();
     this.payableForm.reset({
       description: '',
       amount: 0,
@@ -759,6 +788,11 @@ export class AccountsPayablePageComponent implements OnInit {
       recurrence: payable.recurrence,
       totalInstallments: payable.totalInstallments ?? null,
     });
+    if (this.isReadOnly()) {
+      this.payableForm.disable();
+    } else {
+      this.payableForm.enable();
+    }
     this.isFormModalOpen.set(true);
   }
 
@@ -768,7 +802,7 @@ export class AccountsPayablePageComponent implements OnInit {
   }
 
   async savePayable(): Promise<void> {
-    if (!this.hasCategories()) {
+    if (!this.hasCategories() || this.isReadOnly()) {
       return;
     }
 
@@ -784,8 +818,7 @@ export class AccountsPayablePageComponent implements OnInit {
       dueDate: val.dueDate as Date,
       categoryId: val.categoryId as string,
       recurrence: (val.recurrence ?? 'NONE') as RecurrenceFrequency,
-      totalInstallments: val.totalInstallments ? Number(val.totalInstallments) : undefined,
-      status: 'PENDENTE' as const,
+      totalInstallments: val.recurrence === 'INSTALLMENT' ? Number(val.totalInstallments) : undefined,
     };
 
     try {
@@ -794,7 +827,7 @@ export class AccountsPayablePageComponent implements OnInit {
         await this.facade.update(editItem.id, data);
         this.toast.show('Conta atualizada.', 'success');
       } else {
-        await this.facade.create(data);
+        await this.facade.create({ ...data, status: 'PENDENTE' });
         this.toast.show('Conta criada.', 'success');
       }
       this.closeFormModal();

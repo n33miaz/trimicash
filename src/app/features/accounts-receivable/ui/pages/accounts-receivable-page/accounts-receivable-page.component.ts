@@ -7,9 +7,10 @@ import {
   signal,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { differenceInDays } from 'date-fns';
+import { AbstractControl, FormBuilder, FormsModule, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { daysBetween } from '../../../../../core/utils/date.util';
+import { installmentCountError } from '../../../../../core/utils/installment-generator.util';
 import { CashFlowFacade } from '../../../../cash-flow/application/cash-flow.facade';
 import { CategoriesFacade } from '../../../../categories/application/categories.facade';
 import { AccountsReceivableFacade } from '../../../application/accounts-receivable.facade';
@@ -29,6 +30,13 @@ import { ToastService } from '../../../../../shared/components/toast/toast.servi
 import { BrlCurrencyPipe } from '../../../../../shared/pipes/brl-currency.pipe';
 
 type StatusFilter = 'TODAS' | ReceivableStatus;
+
+/** Quantidade de parcelas só importa (e só aparece) quando a conta é parcelada. */
+function installmentsValidator(form: AbstractControl): ValidationErrors | null {
+  if (form.get('recurrence')?.value !== 'INSTALLMENT') return null;
+  const error = installmentCountError(Number(form.get('totalInstallments')?.value ?? 0));
+  return error ? { installments: error } : null;
+}
 
 @Component({
   selector: 'tc-accounts-receivable-page',
@@ -142,7 +150,7 @@ type StatusFilter = 'TODAS' | ReceivableStatus;
                       @if (r.status === 'PENDENTE' || r.status === 'ATRASADA') {
                         <tc-button variant="primary" size="sm" (clicked)="openReceiveModal(r)">Receber</tc-button>
                       }
-                      <tc-button variant="secondary" size="sm" (clicked)="openEditModal(r)">Editar</tc-button>
+                      <tc-button variant="secondary" size="sm" (clicked)="openEditModal(r)">{{ isSettled(r) ? 'Ver' : 'Editar' }}</tc-button>
                       @if (r.status !== 'CANCELADA' && r.status !== 'RECEBIDA') {
                         <tc-button variant="danger" size="sm" (clicked)="openCancelModal(r)">Cancelar</tc-button>
                       }
@@ -191,7 +199,7 @@ type StatusFilter = 'TODAS' | ReceivableStatus;
                   <tc-button variant="primary" size="sm" [block]="true" (clicked)="openReceiveModal(r)">Receber</tc-button>
                 }
                 <div class="secondary-actions">
-                  <tc-button variant="secondary" size="sm" [block]="true" (clicked)="openEditModal(r)">Editar</tc-button>
+                  <tc-button variant="secondary" size="sm" [block]="true" (clicked)="openEditModal(r)">{{ isSettled(r) ? 'Ver' : 'Editar' }}</tc-button>
                   @if (r.status !== 'CANCELADA' && r.status !== 'RECEBIDA') {
                     <tc-button variant="danger" size="sm" [block]="true" (clicked)="openCancelModal(r)">Cancelar</tc-button>
                   }
@@ -205,7 +213,7 @@ type StatusFilter = 'TODAS' | ReceivableStatus;
 
     <tc-modal
       [open]="isFormModalOpen()"
-      [title]="receivableToEdit() ? 'Editar Conta' : 'Nova Conta'"
+      [title]="formTitle()"
       (close)="closeFormModal()"
     >
       @if (!hasCategories()) {
@@ -224,7 +232,7 @@ type StatusFilter = 'TODAS' | ReceivableStatus;
             <tc-button type="button" variant="primary" [block]="true" (clicked)="goToSettings()">Ir para Configurações</tc-button>
           </div>
         </div>
-      } @else {
+      } @else if (isFormModalOpen()) {
         <form [formGroup]="receivableForm" (ngSubmit)="saveReceivable()">
           <tc-input formControlName="description" label="Descrição" [error]="getFormError('description')"></tc-input>
           <tc-money-input formControlName="amount" label="Valor" [error]="getFormError('amount')"></tc-money-input>
@@ -251,8 +259,10 @@ type StatusFilter = 'TODAS' | ReceivableStatus;
             ></tc-input>
           }
           <div class="modal-actions" style="margin-top: var(--space-5);">
-            <tc-button type="button" variant="ghost" [block]="true" (clicked)="closeFormModal()">Cancelar</tc-button>
-            <tc-button type="submit" variant="primary" [block]="true" [loading]="facade.loading()" [disabled]="receivableForm.invalid">Salvar</tc-button>
+            <tc-button type="button" variant="ghost" [block]="true" (clicked)="closeFormModal()">{{ isReadOnly() ? 'Fechar' : 'Cancelar' }}</tc-button>
+            @if (!isReadOnly()) {
+              <tc-button type="submit" variant="primary" [block]="true" [loading]="facade.loading()" [disabled]="receivableForm.invalid">Salvar</tc-button>
+            }
           </div>
         </form>
       }
@@ -629,7 +639,18 @@ export class AccountsReceivablePageComponent implements OnInit {
     dueDate: [new Date(), Validators.required],
     categoryId: ['', Validators.required],
     recurrence: this.fb.control<ReceivableRecurrenceFrequency>('NONE'),
-    totalInstallments: [null as number | null, [Validators.min(2)]],
+    totalInstallments: [null as number | null],
+  }, { validators: installmentsValidator });
+
+  /** Conta recebida ou cancelada abre somente para leitura. */
+  readonly isReadOnly = computed(() => {
+    const receivable = this.receivableToEdit();
+    return receivable !== null && this.isSettled(receivable);
+  });
+
+  readonly formTitle = computed(() => {
+    if (this.isReadOnly()) return 'Detalhes da Conta';
+    return this.receivableToEdit() ? 'Editar Conta' : 'Nova Conta';
   });
 
   readonly filteredReceivables = computed(() =>
@@ -647,7 +668,7 @@ export class AccountsReceivablePageComponent implements OnInit {
   readonly vencendo7d = computed(() => {
     const now = new Date();
     return this.facade.receivables()
-      .filter(receivable => receivable.status === 'PENDENTE' && differenceInDays(receivable.dueDate, now) <= 7 && differenceInDays(receivable.dueDate, now) >= 0)
+      .filter(receivable => receivable.status === 'PENDENTE' && daysBetween(now, receivable.dueDate) <= 7)
       .reduce((acc, receivable) => acc + receivable.amount, 0);
   });
 
@@ -667,6 +688,10 @@ export class AccountsReceivablePageComponent implements OnInit {
       this.cashFlowFacade.load(),
       this.categoriesFacade.load(),
     ]);
+  }
+
+  isSettled(receivable: ReceivableAccount): boolean {
+    return receivable.status === 'RECEBIDA' || receivable.status === 'CANCELADA';
   }
 
   getCategoryName(id: string): string {
@@ -701,18 +726,18 @@ export class AccountsReceivablePageComponent implements OnInit {
   }
 
   getDuePillText(receivable: ReceivableAccount): string {
-    if (receivable.status === 'RECEBIDA' || receivable.status === 'CANCELADA') return '';
+    if (this.isSettled(receivable)) return '';
 
-    const diff = differenceInDays(receivable.dueDate, new Date());
+    const diff = daysBetween(new Date(), receivable.dueDate);
     if (diff < 0) return `Atrasada ${Math.abs(diff)}d`;
     if (diff === 0) return 'Vence hoje';
     return `Vence em ${diff}d`;
   }
 
   getDuePillClass(receivable: ReceivableAccount): string {
-    if (receivable.status === 'RECEBIDA' || receivable.status === 'CANCELADA') return '';
+    if (this.isSettled(receivable)) return '';
 
-    const diff = differenceInDays(receivable.dueDate, new Date());
+    const diff = daysBetween(new Date(), receivable.dueDate);
     if (diff < 0) return 'pill-danger';
     if (diff <= 2) return 'pill-danger';
     if (diff <= 7) return 'pill-warning';
@@ -722,7 +747,7 @@ export class AccountsReceivablePageComponent implements OnInit {
   getDueDateClass(receivable: ReceivableAccount): string {
     if (receivable.status === 'ATRASADA') return 'due-overdue';
 
-    const diff = differenceInDays(receivable.dueDate, new Date());
+    const diff = daysBetween(new Date(), receivable.dueDate);
     if (diff <= 2) return 'due-urgent';
     return 'due-normal';
   }
@@ -731,13 +756,17 @@ export class AccountsReceivablePageComponent implements OnInit {
     const control = this.receivableForm.get(field);
     if (control?.touched && control?.invalid) {
       if (control.errors?.['required']) return 'Campo obrigatório';
-      if (control.errors?.['min']) return field === 'totalInstallments' ? 'Mínimo de 2 parcelas' : 'Valor deve ser maior que zero';
+      if (control.errors?.['min']) return 'Valor deve ser maior que zero';
+    }
+    if (field === 'totalInstallments' && control?.touched) {
+      return this.receivableForm.errors?.['installments'];
     }
     return undefined;
   }
 
   openCreateModal(): void {
     this.receivableToEdit.set(null);
+    this.receivableForm.enable();
     this.receivableForm.reset({
       description: '',
       amount: 0,
@@ -759,6 +788,11 @@ export class AccountsReceivablePageComponent implements OnInit {
       recurrence: receivable.recurrence,
       totalInstallments: receivable.totalInstallments ?? null,
     });
+    if (this.isReadOnly()) {
+      this.receivableForm.disable();
+    } else {
+      this.receivableForm.enable();
+    }
     this.isFormModalOpen.set(true);
   }
 
@@ -768,7 +802,7 @@ export class AccountsReceivablePageComponent implements OnInit {
   }
 
   async saveReceivable(): Promise<void> {
-    if (!this.hasCategories()) {
+    if (!this.hasCategories() || this.isReadOnly()) {
       return;
     }
 
@@ -784,8 +818,7 @@ export class AccountsReceivablePageComponent implements OnInit {
       dueDate: val.dueDate as Date,
       categoryId: val.categoryId as string,
       recurrence: (val.recurrence ?? 'NONE') as ReceivableRecurrenceFrequency,
-      totalInstallments: val.totalInstallments ? Number(val.totalInstallments) : undefined,
-      status: 'PENDENTE' as const,
+      totalInstallments: val.recurrence === 'INSTALLMENT' ? Number(val.totalInstallments) : undefined,
     };
 
     try {
@@ -794,7 +827,7 @@ export class AccountsReceivablePageComponent implements OnInit {
         await this.facade.update(editItem.id, data);
         this.toast.show('Conta atualizada.', 'success');
       } else {
-        await this.facade.create(data);
+        await this.facade.create({ ...data, status: 'PENDENTE' });
         this.toast.show('Conta criada.', 'success');
       }
       this.closeFormModal();
