@@ -11,8 +11,7 @@ import { ButtonComponent } from '../../../shared/components/button/button.compon
 import { InputComponent } from '../../../shared/components/input/input.component';
 import {
   buildDemoEmail,
-  readDemoCredentials,
-  saveDemoCredentials,
+  DEMO_PASSWORD,
   USER_NAME_KEY,
 } from '../infrastructure/auth-mock.adapter';
 import { WelcomeModalComponent } from './components/welcome-modal.component';
@@ -42,6 +41,10 @@ import { WelcomeModalComponent } from './components/welcome-modal.component';
         <h2 class="login-title">TrimiCash</h2>
         <p class="login-subtitle">Sistema Fluxo de Caixa</p>
       </div>
+
+      <p class="demo-note" role="note">
+        <strong>Demonstração.</strong> Qualquer senha funciona. Não use uma senha real.
+      </p>
 
       <form [formGroup]="loginForm" (ngSubmit)="onSubmit()" class="login-form">
         <tc-input
@@ -120,6 +123,22 @@ import { WelcomeModalComponent } from './components/welcome-modal.component';
       margin: 0 0 -6px 0;
     }
 
+    .demo-note {
+      padding: var(--space-3);
+      border: 1px solid rgba(245, 158, 11, 0.25);
+      border-radius: var(--radius-md);
+      background: var(--color-warning-50);
+      color: var(--color-text-primary);
+      font-size: var(--font-size-sm);
+      line-height: 1.45;
+      text-align: center;
+      margin: 0 0 var(--space-4) 0;
+    }
+
+    :host-context([data-theme="dark"]) .demo-note {
+      background: rgba(245, 158, 11, 0.12);
+    }
+
     .login-form {
       display: flex;
       flex-direction: column;
@@ -138,57 +157,29 @@ export class LoginPageComponent {
   private readonly authPort = inject(AUTH_PORT);
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
-  private readonly savedCredentials = readDemoCredentials();
   private readonly savedName = localStorage.getItem(USER_NAME_KEY);
 
-  readonly showWelcome = signal(!this.savedCredentials && !this.savedName);
+  readonly showWelcome = signal(!this.savedName);
 
   readonly loginForm = this.fb.group({
-    email: [this.savedCredentials?.email ?? '', [Validators.required, Validators.email]],
-    password: [this.savedCredentials?.password ?? '', Validators.required],
+    email: [buildDemoEmail(this.savedName ?? ''), [Validators.required, Validators.email]],
+    password: [this.savedName ? DEMO_PASSWORD : '', Validators.required],
   });
 
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
 
-  constructor() {
-    if (!this.savedCredentials && this.savedName) {
-      const generatedCredentials = {
-        name: this.savedName,
-        email: buildDemoEmail(this.savedName),
-        password: this.savedName,
-      };
-
-      saveDemoCredentials(generatedCredentials);
-      this.loginForm.patchValue({
-        email: generatedCredentials.email,
-        password: generatedCredentials.password,
-      });
-    }
-  }
-
   onWelcomeNameChanged(name: string): void {
-    const formattedEmail = name.trim() ? buildDemoEmail(name) : '';
-
     this.loginForm.patchValue({
-      email: formattedEmail,
-      password: name,
+      email: buildDemoEmail(name),
+      password: DEMO_PASSWORD,
     });
   }
 
   onWelcomeConfirmed(name: string): void {
-    const credentials = {
-      name,
-      email: buildDemoEmail(name),
-      password: name,
-    };
-
-    saveDemoCredentials(credentials);
+    localStorage.setItem(USER_NAME_KEY, name);
     this.showWelcome.set(false);
-    this.loginForm.patchValue({
-      email: credentials.email,
-      password: credentials.password,
-    });
+    this.onWelcomeNameChanged(name);
   }
 
   showError(controlName: string): boolean {
@@ -207,14 +198,6 @@ export class LoginPageComponent {
 
     try {
       const { email, password } = this.loginForm.value;
-      const existingCredentials = readDemoCredentials();
-
-      saveDemoCredentials({
-        name: existingCredentials?.name || this.savedName || 'Empreendedor',
-        email: email!,
-        password: password!,
-      });
-
       await this.authPort.login(email!, password!);
       await this.router.navigate(['/']);
     } catch (err: unknown) {

@@ -71,7 +71,7 @@ type BankFilter = 'TODOS' | string;
       </section>
 
       <!-- ─── Aviso de demonstração ────────────────────────── -->
-      <!-- <div class="of-demo-note" role="note">
+      <div class="of-demo-note" role="note">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="10"></circle>
           <line x1="12" y1="8" x2="12" y2="12"></line>
@@ -81,7 +81,7 @@ type BankFilter = 'TODOS' | string;
           <strong>Demonstração.</strong> Esta é uma simulação do fluxo de Open Finance —
           os dados de saldo e extrato são ilustrativos e não há conexão real com bancos.
         </span>
-      </div> -->
+      </div>
 
       @if (facade.loading() && facade.connections().length === 0) {
         <tc-loading-state message="Carregando integrações..."></tc-loading-state>

@@ -3,13 +3,11 @@ import type { AuthPort, DemoUser } from '../domain/auth.types';
 
 export const SESSION_KEY = 'trimicash:session';
 export const USER_NAME_KEY = 'trimicash:userName';
-export const DEMO_CREDENTIALS_KEY = 'trimicash:demoCredentials';
+/** Preenche o formulário da demo: qualquer senha funciona e nenhuma é guardada. */
+export const DEMO_PASSWORD = 'demonstracao';
 
-export interface DemoCredentials {
-  name: string;
-  email: string;
-  password: string;
-}
+/** Versões antigas guardavam a senha digitada nesta chave. */
+const LEGACY_CREDENTIALS_KEY = 'trimicash:demoCredentials';
 
 export function buildDemoEmail(name: string): string {
   const normalized = name
@@ -19,29 +17,6 @@ export function buildDemoEmail(name: string): string {
     .replace(/[^a-z0-9]+/g, '');
 
   return normalized ? `${normalized}@gmail.com` : '';
-}
-
-export function readDemoCredentials(): DemoCredentials | null {
-  const raw = localStorage.getItem(DEMO_CREDENTIALS_KEY);
-  if (!raw) return null;
-
-  try {
-    const parsed = JSON.parse(raw) as Partial<DemoCredentials>;
-    if (!parsed.name || !parsed.email || !parsed.password) return null;
-
-    return {
-      name: parsed.name,
-      email: parsed.email,
-      password: parsed.password,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function saveDemoCredentials(credentials: DemoCredentials): void {
-  localStorage.setItem(USER_NAME_KEY, credentials.name);
-  localStorage.setItem(DEMO_CREDENTIALS_KEY, JSON.stringify(credentials));
 }
 
 function inferDemoName(email: string): string {
@@ -65,6 +40,10 @@ function inferDemoName(email: string): string {
   providedIn: 'root'
 })
 export class AuthMockAdapter implements AuthPort {
+  constructor() {
+    localStorage.removeItem(LEGACY_CREDENTIALS_KEY);
+  }
+
   current(): DemoUser | null {
     const data = sessionStorage.getItem(SESSION_KEY);
     if (!data) return null;
@@ -76,17 +55,11 @@ export class AuthMockAdapter implements AuthPort {
     }
   }
 
-  async login(email: string, password: string): Promise<DemoUser> {
+  async login(email: string): Promise<DemoUser> {
     await new Promise(resolve => setTimeout(resolve, 500));
 
-    const savedCredentials = readDemoCredentials();
-    const userName = savedCredentials?.name || localStorage.getItem(USER_NAME_KEY) || inferDemoName(email);
-
-    saveDemoCredentials({
-      name: userName,
-      email,
-      password,
-    });
+    const userName = localStorage.getItem(USER_NAME_KEY) || inferDemoName(email);
+    localStorage.setItem(USER_NAME_KEY, userName);
 
     const user: DemoUser = {
       id: 'demo-user-123',

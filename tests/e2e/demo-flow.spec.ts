@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openLogin, submitLogin } from './enter-demo';
 
 function formatDateInput(date: Date): string {
   const year = date.getFullYear();
@@ -27,32 +28,10 @@ test('fluxo principal da demo: criar e pagar conta atualiza reserva, saldo e cai
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
 
-  await page.addInitScript(() => {
-    localStorage.setItem('trimicash:userName', 'Teste Demo');
-    localStorage.setItem('trimicash:demoCredentials', JSON.stringify({
-      name: 'Teste Demo',
-      email: 'teste.demo@gmail.com',
-      password: 'teste-demo',
-    }));
-  });
+  await openLogin(page);
+  await submitLogin(page);
 
-  await page.goto('/?seed=healthy');
-
-  const emailInput = page.getByLabel('E-mail');
-  const passwordInput = page.getByLabel('Senha');
-  if ((await emailInput.inputValue()) === '') {
-    await emailInput.fill('teste.demo@gmail.com');
-  }
-  if ((await passwordInput.inputValue()) === '') {
-    await passwordInput.fill('teste-demo');
-  }
-
-  const loginButton = page.getByRole('button', { name: /^Entrar$/i });
-  await expect(loginButton).toBeEnabled();
-  await loginButton.click();
-
-  await expect(page.getByText('Reserva recomendada')).toBeVisible();
-  const reserveBefore = await readStatValue(page, 'Reserva recomendada');
+  const reserveBefore = await readStatValue(page, 'Reserva');
   const balanceBefore = await readStatValue(page, 'Saldo atual');
 
   await page.goto('/accounts-payable');
@@ -72,8 +51,7 @@ test('fluxo principal da demo: criar e pagar conta atualiza reserva, saldo e cai
   await expect(page.getByText('Conta criada.')).toBeVisible();
 
   await page.goto('/');
-  await expect(page.getByText('Reserva recomendada')).toBeVisible();
-  const reserveAfterCreate = await readStatValue(page, 'Reserva recomendada');
+  const reserveAfterCreate = await readStatValue(page, 'Reserva');
   expect(reserveAfterCreate).toBeGreaterThan(reserveBefore);
 
   await page.goto('/accounts-payable');
@@ -85,7 +63,7 @@ test('fluxo principal da demo: criar e pagar conta atualiza reserva, saldo e cai
   await expect(page.getByText('Conta paga. Saldo atualizado.')).toBeVisible();
 
   await page.goto('/');
-  const reserveAfterPay = await readStatValue(page, 'Reserva recomendada');
+  const reserveAfterPay = await readStatValue(page, 'Reserva');
   const balanceAfterPay = await readStatValue(page, 'Saldo atual');
   expect(reserveAfterPay).toBeLessThan(reserveAfterCreate);
   expect(balanceAfterPay).toBe(balanceBefore - 500);

@@ -36,12 +36,12 @@ jobs:
           - name: Build
             run: npm run build
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # Node 24 ships the npm 11 that the README asks for
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -52,12 +52,40 @@ jobs:
       - name: ${{ matrix.name }}
         run: ${{ matrix.run }}
 
+  e2e:
+    name: E2E
+    # Not `ubuntu-latest`: the locked Playwright has no browser for 26.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install from the lock file
+        run: npm ci --no-audit --no-fund
+
+      - name: Install the browser
+        run: npx --no-install playwright install --with-deps chromium
+
+      # The headers of vercel.json are tested against the production build
+      - name: Build
+        run: npm run build
+
+      - name: E2E
+        run: npm run e2e -- --reporter=list
+
   ci-ok:
     # Single check that sums up the workflow: green only when no job above
     # failed or was cancelled. A new job in this file also goes into `needs`
     name: ci-ok
     if: always()
-    needs: [checks]
+    needs: [checks, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
