@@ -64,6 +64,7 @@ Inclui:
 - saldo atual;
 - entradas e saidas efetivadas;
 - contas a pagar;
+- contas a receber;
 - gastos fixos;
 - reserva recomendada;
 - saldo projetado;
@@ -90,9 +91,12 @@ Nao inclui:
 | Entrada | Dinheiro que entrou no caixa |
 | Saida | Dinheiro que saiu do caixa |
 | Conta a pagar | Compromisso futuro ou pendente que ainda precisa ser pago |
+| Conta a receber | Valor previsto que ainda precisa entrar no caixa |
+| Conta em aberto | Conta pendente ou atrasada, a pagar ou a receber |
+| Parcelamento | Conta dividida em parcelas mensais |
 | Gasto fixo | Conta recorrente, como aluguel, energia, assinatura ou salario |
 | Saldo atual | Resultado das entradas menos as saidas efetivadas |
-| Saldo projetado | Saldo esperado apos considerar contas pendentes dentro de um periodo |
+| Saldo projetado | Saldo esperado apos considerar as contas em aberto com vencimento ate o fim do periodo |
 | Reserva recomendada | Valor minimo sugerido para cobrir compromissos do periodo |
 | Dias de seguranca | Estimativa de quantos dias o caixa cobre o ritmo medio de saidas |
 | Alerta | Aviso que chama atencao para vencimento, atraso ou risco financeiro |
@@ -107,7 +111,7 @@ Nao inclui:
 2. O tipo deve ser `ENTRADA` ou `SAIDA`.
 3. O valor deve ser maior que zero.
 4. Uma movimentacao representa algo que ja aconteceu.
-5. Lancamentos futuros devem ser tratados como conta a pagar, nao como movimentacao efetivada.
+5. Lancamentos futuros devem ser tratados como conta a pagar ou a receber, nao como movimentacao efetivada.
 
 ### RN-002 - Conta a Pagar
 
@@ -115,6 +119,9 @@ Nao inclui:
 2. Status permitidos: `PENDENTE`, `PAGA`, `ATRASADA`, `CANCELADA`.
 3. Conta pendente com vencimento anterior ao dia atual deve ser tratada como atrasada.
 4. Ao marcar uma conta como paga, ela passa a impactar o caixa como saida efetivada.
+5. O status inicial e definido somente na criacao. Editar uma conta nao altera o status.
+6. Conta paga ou cancelada abre somente para leitura e nao pode ser editada.
+7. Os prazos exibidos ("vence hoje", "vence em N dias", "atrasada N dias") contam dias de calendario, nao blocos de 24 horas.
 
 ### RN-003 - Gastos Fixos
 
@@ -138,24 +145,31 @@ Saldo Atual = soma das entradas efetivadas - soma das saidas efetivadas
 ### RN-005 - Saldo Projetado
 
 ```text
-Saldo Projetado = Saldo Atual - contas a pagar pendentes/atrasadas no periodo
+Saldo Projetado = Saldo Atual
+  + contas a receber em aberto com vencimento ate o fim do periodo
+  - contas a pagar em aberto com vencimento ate o fim do periodo
 ```
 
 1. O saldo projetado mostra o risco futuro do caixa.
-2. Contas canceladas ou pagas nao entram como pendencia futura.
+2. Contas canceladas, pagas ou recebidas nao entram como pendencia futura.
 3. O periodo padrao da demonstracao deve ser o mes atual.
 4. Periodos adicionais podem ser oferecidos: 7 dias, 15 dias, 30 dias e fim do mes.
+5. Conta atrasada entra em todos os periodos, mesmo com vencimento anterior ao inicio do periodo.
+6. O resultado e arredondado para centavos.
 
 ### RN-006 - Reserva Recomendada
 
 ```text
-Reserva Recomendada = total de contas pendentes/atrasadas do periodo + margem de seguranca
+Reserva Recomendada = contas a pagar em aberto com vencimento ate o fim do periodo + margem de seguranca
 ```
 
 1. A reserva representa o minimo recomendado para honrar os compromissos proximos.
 2. A margem de seguranca inicial sugerida e 10%.
 3. A margem pode ser apresentada como configuracao simples.
 4. A reserva recomendada nunca pode ser negativa.
+5. Conta a pagar atrasada entra em todos os periodos, mesmo com vencimento anterior ao inicio do periodo.
+6. Contas a receber nao reduzem a reserva: o valor ainda nao esta no caixa.
+7. O resultado e arredondado para centavos.
 
 > Premissa de produto: 10% e uma sugestao inicial para demo. Em produto real, esse percentual deve ser validado com o cliente.
 
@@ -207,6 +221,20 @@ Na primeira fase, os alertas sao apenas dentro da aplicacao.
 2. Esse login nao representa autenticacao real.
 3. A regra de autenticacao real pertence a evolucao do produto funcional.
 
+### RN-012 - Conta a Receber
+
+1. Toda conta a receber deve possuir descricao, valor, data de vencimento, categoria e status.
+2. Status permitidos: `PENDENTE`, `RECEBIDA`, `ATRASADA`, `CANCELADA`.
+3. Conta pendente com vencimento anterior ao dia atual deve ser tratada como atrasada.
+4. Ao marcar uma conta como recebida, ela passa a impactar o caixa como entrada efetivada.
+5. Valem as mesmas regras de edicao e de contagem de dias da conta a pagar (RN-002.5 a RN-002.7).
+
+### RN-013 - Parcelamento
+
+1. A quantidade de parcelas e um numero inteiro entre 2 e um limite configuravel no codigo (padrao: 120).
+2. O valor e dividido em centavos. A sobra fica na ultima parcela, e a soma das parcelas e exatamente o valor total.
+3. Nenhuma parcela pode ser menor que R$ 0,01.
+
 ---
 
 ## 9. Invariantes de Negocio
@@ -216,7 +244,9 @@ Estas regras devem permanecer verdadeiras:
 - Saldo atual sempre reflete entradas menos saidas efetivadas.
 - Movimentacao nunca tem valor menor ou igual a zero.
 - Conta paga deve impactar o caixa como saida.
-- Conta futura nao altera saldo atual antes de ser paga.
+- Conta recebida deve impactar o caixa como entrada.
+- Conta paga, recebida ou cancelada nao volta a ficar em aberto.
+- Conta futura nao altera saldo atual antes de ser paga ou recebida.
 - Reserva recomendada nunca e negativa.
 - Dias de seguranca nunca deve ser menor que zero.
 - Conta atrasada deve ser destacada como risco.
@@ -225,7 +255,6 @@ Estas regras devem permanecer verdadeiras:
 
 Itens desejaveis para uma fase posterior:
 
-- contas a receber;
 - relatorios exportaveis;
 - multiplas contas bancarias;
 - metas financeiras;

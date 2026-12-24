@@ -2,9 +2,9 @@
  * recommended-reserve.service.ts — TrimiCash
  * Serviço responsável por calcular a Reserva Recomendada (RN-006).
  */
-import { isWithinPeriod } from '../../../../core/utils/date.util';
 import type { Period } from '../../../../shared/types/period.type';
 import type { PayableAccount } from '../../../accounts-payable/domain/entities/payable-account.entity';
+import { openCentsUntilPeriodEnd } from './open-items';
 
 export class RecommendedReserveService {
   recommendedReserve(input: {
@@ -13,14 +13,9 @@ export class RecommendedReserveService {
     safetyMarginPct: number;
     ref: Date;
   }): number {
-    const pendings = input.payables.filter(p => {
-      if (p.status === 'PAGA' || p.status === 'CANCELADA') return false;
-      return isWithinPeriod(p.dueDate, input.period);
-    });
+    const payableCents = openCentsUntilPeriodEnd(input.payables, input.period);
+    const reserveCents = Math.round((payableCents * (100 + input.safetyMarginPct)) / 100);
 
-    const sumPayables = pendings.reduce((acc, p) => acc + p.amount, 0);
-    const reserve = sumPayables * (1 + input.safetyMarginPct / 100);
-    
-    return Math.max(0, reserve);
+    return Math.max(0, reserveCents) / 100;
   }
 }

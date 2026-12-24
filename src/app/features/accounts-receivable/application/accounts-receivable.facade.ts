@@ -8,7 +8,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import type { ReceivableAccount } from '../domain/entities/receivable-account.entity';
 import { ReceivableStatusService } from '../domain/services/receivable-status.service';
 import { CreateReceivableUseCase } from './create-receivable.usecase';
-import { UpdateReceivableUseCase } from './update-receivable.usecase';
+import { UpdateReceivableUseCase, type ReceivableEdit } from './update-receivable.usecase';
 import { CancelReceivableUseCase } from './cancel-receivable.usecase';
 import { ListReceivablesUseCase } from './list-receivables.usecase';
 import { ReceiveReceivableUseCase } from './receive-receivable.usecase';
@@ -71,11 +71,11 @@ export class AccountsReceivableFacade {
     const previous = this._receivables();
     this._error.set(null);
     try {
-      if (input.recurrence === 'INSTALLMENT' && input.totalInstallments && input.totalInstallments > 1) {
+      if (input.recurrence === 'INSTALLMENT') {
         const drafts = generateInstallments({
           description: input.description,
           totalAmount: input.amount,
-          totalInstallments: input.totalInstallments,
+          totalInstallments: input.totalInstallments ?? 0,
           firstDueDate: input.dueDate,
           categoryId: input.categoryId,
           recurrence: 'INSTALLMENT'
@@ -112,7 +112,7 @@ export class AccountsReceivableFacade {
     }
   }
 
-  async update(id: string, patch: Partial<ReceivableAccount>): Promise<void> {
+  async update(id: string, patch: ReceivableEdit): Promise<void> {
     this._error.set(null);
     try {
       const updated = await this.updateUseCase.execute(id, patch);

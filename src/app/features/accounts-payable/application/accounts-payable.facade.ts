@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { PayableAccount } from '../domain/entities/payable-account.entity';
 import { PayableStatusService } from '../domain/services/payable-status.service';
 import { CreatePayableUseCase } from './create-payable.usecase';
-import { UpdatePayableUseCase } from './update-payable.usecase';
+import { UpdatePayableUseCase, type PayableEdit } from './update-payable.usecase';
 import { CancelPayableUseCase } from './cancel-payable.usecase';
 import { ListPayablesUseCase } from './list-payables.usecase';
 import { PayPayableUseCase } from './pay-payable.usecase';
@@ -60,11 +60,11 @@ export class AccountsPayableFacade {
     this._loading.set(true);
     this._error.set(null);
     try {
-      if (input.recurrence === 'INSTALLMENT' && input.totalInstallments && input.totalInstallments > 1) {
+      if (input.recurrence === 'INSTALLMENT') {
         const drafts = generateInstallments({
           description: input.description,
           totalAmount: input.amount,
-          totalInstallments: input.totalInstallments,
+          totalInstallments: input.totalInstallments ?? 0,
           firstDueDate: input.dueDate,
           categoryId: input.categoryId,
           recurrence: 'INSTALLMENT'
@@ -89,7 +89,7 @@ export class AccountsPayableFacade {
     }
   }
 
-  async update(id: string, patch: Partial<PayableAccount>): Promise<void> {
+  async update(id: string, patch: PayableEdit): Promise<void> {
     this._loading.set(true);
     this._error.set(null);
     try {

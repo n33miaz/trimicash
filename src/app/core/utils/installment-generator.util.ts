@@ -27,28 +27,51 @@ export interface InstallmentDraft {
   totalInstallments: number;
 }
 
+/** Limite padrão de parcelas: 10 anos de parcelas mensais. */
+export const MAX_INSTALLMENTS = 120;
+
+/**
+ * Valida a quantidade de parcelas: número inteiro entre 2 e `max`.
+ * Retorna a mensagem de erro, ou `null` se a quantidade é válida.
+ */
+export function installmentCountError(count: number, max: number = MAX_INSTALLMENTS): string | null {
+  if (!Number.isInteger(count)) return 'Informe um número inteiro de parcelas';
+  if (count < 2 || count > max) return `Informe entre 2 e ${max} parcelas`;
+  return null;
+}
+
 /**
  * Gera N parcelas a partir de um input.
- * - amount base = floor(totalAmount / N), centavos sobram na última parcela
+ * - a divisão é feita em centavos inteiros; a sobra fica na última parcela,
+ *   então a soma das parcelas é exatamente o valor total
  * - dueDate: incremento mensal a partir de firstDueDate
  * - installmentGroupId: UUID compartilhado por todas as parcelas
  */
-export function generateInstallments(input: InstallmentInput): InstallmentDraft[] {
+export function generateInstallments(
+  input: InstallmentInput,
+  maxInstallments: number = MAX_INSTALLMENTS
+): InstallmentDraft[] {
   const { description, totalAmount, totalInstallments, firstDueDate, categoryId, recurrence } = input;
 
-  if (totalInstallments < 2) {
-    throw new Error('totalInstallments deve ser >= 2 para gerar parcelamento.');
+  const countError = installmentCountError(totalInstallments, maxInstallments);
+  if (countError) {
+    throw new Error(countError);
   }
 
+  const totalCents = Math.round(totalAmount * 100);
+  const baseCents = Math.floor(totalCents / totalInstallments);
+  if (baseCents < 1) {
+    throw new Error('Cada parcela deve ter pelo menos R$ 0,01');
+  }
+  const lastCents = totalCents - baseCents * (totalInstallments - 1);
+
   const groupId = crypto.randomUUID();
-  const baseAmount = Math.floor((totalAmount / totalInstallments) * 100) / 100;
-  const lastAmount = Math.round((totalAmount - baseAmount * (totalInstallments - 1)) * 100) / 100;
 
   return Array.from({ length: totalInstallments }, (_, i) => {
     const isLast = i === totalInstallments - 1;
     return {
       description,
-      amount: isLast ? lastAmount : baseAmount,
+      amount: (isLast ? lastCents : baseCents) / 100,
       dueDate: addMonths(firstDueDate, i),
       categoryId,
       recurrence,
