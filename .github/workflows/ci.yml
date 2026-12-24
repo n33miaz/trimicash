@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its previous run; every push to main
+# keeps its own result
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  NG_CLI_ANALYTICS: 'false'
+
+jobs:
+  checks:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Type check
+            run: npx --no-install tsc --noEmit -p tsconfig.app.json && npx --no-install tsc --noEmit -p tsconfig.spec.json
+          - name: Lint
+            run: npm run lint
+          - name: Unit tests
+            run: npm test
+          # Also checks the component templates, which tsc does not read
+          - name: Build
+            run: npm run build
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Node 24 ships the npm 11 that the README asks for
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install from the lock file
+        run: npm ci --no-audit --no-fund
+
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.run }}
+
+  ci-ok:
+    # Single check that sums up the workflow: green only when no job above
+    # failed or was cancelled. A new job in this file also goes into `needs`
+    name: ci-ok
+    if: always()
+    needs: [checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Summarize
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*)
+              echo "::error::a job failed or was cancelled."
+              exit 1
+              ;;
+          esac
